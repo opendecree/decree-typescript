@@ -31,6 +31,7 @@ npm run pre-commit      # biome check + typecheck + unit tests
 npm run test            # vitest run (unit)
 npm run test:integration # integration tests against live server
 npm run build           # tsc emit to dist/
+npm run check:package   # install the packed SDK in an empty project and import it (build first)
 ```
 
 ### Layout
@@ -50,11 +51,11 @@ integration/      # integration tests (live server)
 
 See [coding-guidelines.md](https://github.com/opendecree/decree/blob/main/docs/development/coding-guidelines.md)
 for the shared philosophy (vanilla principle, minimal deps) and the TypeScript-specific section
-(zero runtime deps beyond grpc-js, strict TS flags, Biome enforcement).
+(minimal runtime deps, strict TS flags, Biome enforcement).
 
 ## Conventions
 
-- Only runtime dependency: `@grpc/grpc-js`
+- Runtime dependencies: `@grpc/grpc-js`, and `@bufbuild/protobuf` (imported by the generated stubs)
 - Generated proto stubs committed under `src/generated/`
 - `SUPPORTED_SERVER_VERSION` generated from `package.json` via `scripts/gen-version.mjs`
 - Apache 2.0 license
