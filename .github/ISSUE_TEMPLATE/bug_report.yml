@@ -51,6 +51,11 @@ body:
     validations:
       required: true
   - type: input
+    id: typescript-version
+    attributes:
+      label: TypeScript version
+      placeholder: e.g., 5.7.0
+  - type: input
     id: server-version
     attributes:
       label: OpenDecree server version
