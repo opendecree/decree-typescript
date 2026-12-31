@@ -3,11 +3,11 @@
 name: CodeQL
 
 on:
+  # No paths-ignore here: main requires the Analyze check, so a pull request that
+  # skips this workflow can never be merged. Generated stubs are left out of the
+  # analysis below instead.
   pull_request:
     branches: [main]
-    paths-ignore:
-      - "src/generated/**"
-      - "**/*.md"
   push:
     branches: [main]
   schedule:
