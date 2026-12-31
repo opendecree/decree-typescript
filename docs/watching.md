@@ -17,7 +17,7 @@ with automatic reconnection on transient errors.
 ```typescript
 import { ConfigClient } from '@opendecree/sdk';
 
-const client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+const client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 const watcher = client.watch('tenant-id');
 
 // Register fields before starting
@@ -191,7 +191,7 @@ For guaranteed cleanup, call `await watcher.stop()` explicitly.
 import { ConfigClient } from '@opendecree/sdk';
 
 async function main() {
-  const client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+  const client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 
   try {
     const watcher = client.watch('tenant-id');

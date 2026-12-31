@@ -3,22 +3,25 @@
 ## Installation
 
 ```bash
-npm install @opendecree/sdk
+npm install @opendecree/sdk@alpha
 ```
+
+The SDK is in alpha. Without `@alpha`, npm installs the much older 0.1.0.
 
 ## Connect to the Server
 
 ```typescript
 import { ConfigClient } from '@opendecree/sdk';
 
-const client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+const client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 ```
 
-The `subject` identifies your application in audit logs. For production setups
+The `subject` identifies your application in audit logs. `insecure: true` turns off
+TLS for a local server; leave it out in production. For production setups
 with JWT authentication, pass a `token` instead:
 
 ```typescript
-const client = new ConfigClient('localhost:9090', { token: 'eyJhbG...' });
+const client = new ConfigClient('production:9090', { token: 'eyJhbG...' });
 ```
 
 ## Get and Set Values
@@ -30,7 +33,7 @@ try {
   console.log(fee); // "0.5%"
 
   // Write a value
-  await client.set('tenant-id', 'payments.fee', '1.0%');
+  await client.setNumber('tenant-id', 'payments.fee', 0.01);
 } finally {
   client.close();
 }
@@ -68,9 +71,8 @@ const fee = await client.get('tenant-id', 'payments.fee', Number, {
 
 ```typescript
 await client.setMany('tenant-id', {
-  'payments.fee': '0.5%',
-  'payments.retries': '3',
-  'payments.enabled': 'true',
+  'payments.fee': 0.005,
+  'payments.enabled': true,
 });
 ```
 
@@ -113,7 +115,7 @@ declaration for automatic cleanup:
 
 ```typescript
 {
-  using client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+  using client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
   const fee = await client.get('tenant-id', 'payments.fee');
 } // client.close() called automatically
 ```

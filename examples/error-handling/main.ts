@@ -25,6 +25,7 @@ async function main(): Promise<void> {
 
   // --- Custom retry configuration ---
   const client = new ConfigClient("localhost:9090", {
+    insecure: true,
     subject: "error-example",
     retry: {
       maxAttempts: 5,
@@ -47,7 +48,7 @@ async function main(): Promise<void> {
     console.log(`app.debug (after setNull):   ${JSON.stringify(nulled)}`);
 
     // Restore it.
-    await client.set(tenantId, "app.debug", "false");
+    await client.setBool(tenantId, "app.debug", false);
     const restored = await client.get(tenantId, "app.debug", Boolean);
     console.log(`app.debug (restored):        ${JSON.stringify(restored)}`);
 
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
 
     // InvalidArgumentError — value fails validation.
     try {
-      await client.set(tenantId, "server.rate_limit", "-1");
+      await client.setNumber(tenantId, "payments.fee_rate", 2); // maximum is 1
     } catch (err) {
       if (err instanceof InvalidArgumentError) {
         console.log(`InvalidArgumentError: ${err.message}`);
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
 
     // To disable retry entirely, pass retry: false.
     const noRetryClient = new ConfigClient("localhost:9090", {
+      insecure: true,
       subject: "no-retry-example",
       retry: false,
     });
