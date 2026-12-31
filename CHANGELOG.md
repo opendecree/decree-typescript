@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Warning logged when `insecure: true` is set alongside a bearer token, since the token would be transmitted in cleartext.
 
+### Fixed
+
+- Importing the SDK after a clean install no longer fails with `Cannot find package '@bufbuild/protobuf'`. The generated stubs need this package, and it is now declared as a dependency.
+
 ## [0.2.0-alpha.1] - 2026-04-16
 
 ### Changed
