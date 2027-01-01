@@ -36,6 +36,12 @@ const INITIAL_RECONNECT_BACKOFF = 500;
 /** Backoff multiplier between reconnect attempts. */
 const RECONNECT_MULTIPLIER = 2;
 
+/** The raw values of a tenant's config at one version. */
+interface Snapshot {
+	readonly values: Map<string, string>;
+	readonly version: number;
+}
+
 /**
  * Options for registering a watched field.
  */
@@ -89,6 +95,10 @@ export class WatchedField<T> extends EventEmitter {
 	private readonly changeQueue: Change[] = [];
 	private readonly maxQueueSize: number;
 	private _droppedChanges = 0;
+	/** Last raw value received from the server, or null if the field is not set. */
+	private rawValue: string | null = null;
+	/** Config version that the current value comes from. */
+	private version = 0;
 
 	/** @internal */
 	constructor(path: string, converter: Converter, options: FieldOptions<T>) {
@@ -164,9 +174,12 @@ export class WatchedField<T> extends EventEmitter {
 	 * The error is non-fatal — the stream continues.
 	 *
 	 * @param rawValue - The raw string value from the snapshot, or null if absent.
+	 * @param version - The config version of the snapshot.
 	 * @internal
 	 */
-	_loadInitial(rawValue: string | null): void {
+	_loadInitial(rawValue: string | null, version = 0): void {
+		this.rawValue = rawValue;
+		this.version = version;
 		if (rawValue === null) {
 			this.currentValue = this.defaultValue;
 		} else {
@@ -187,6 +200,40 @@ export class WatchedField<T> extends EventEmitter {
 	}
 
 	/**
+	 * Apply a newer snapshot to a field that already has a value.
+	 *
+	 * A difference means that a change was not received from the stream, so it is
+	 * reported like any other change. The snapshot does not say who made it.
+	 *
+	 * @param rawValue - The raw string value from the snapshot, or null if absent.
+	 * @param version - The config version of the snapshot.
+	 * @internal
+	 */
+	_reload(rawValue: string | null, version: number): void {
+		if (rawValue === this.rawValue) {
+			this.version = version;
+			return;
+		}
+		this._update(rawValue, {
+			fieldPath: this.path,
+			oldValue: this.rawValue,
+			newValue: rawValue,
+			version,
+			changedBy: "",
+		});
+	}
+
+	/** @internal */
+	get _version(): number {
+		return this.version;
+	}
+
+	/** @internal */
+	get _rawValue(): string | null {
+		return this.rawValue;
+	}
+
+	/**
 	 * Update the field value from a ConfigChange event.
 	 *
 	 * Emits a `'change'` event if the new value differs from the current value.
@@ -202,6 +249,8 @@ export class WatchedField<T> extends EventEmitter {
 	 */
 	_update(rawValue: string | null, change: Change): void {
 		const oldValue = this.currentValue;
+		this.rawValue = rawValue;
+		this.version = change.version;
 		if (rawValue === null) {
 			this.currentValue = this.defaultValue;
 		} else {
@@ -300,8 +349,9 @@ export interface ConfigWatcherEvents {
  *
  * Created via `client.watch(tenantId)`. Register fields with `field()` before
  * calling `start()`. The watcher loads an initial snapshot via GetConfig, then
- * opens a Subscribe stream for real-time updates. On transient errors
- * (UNAVAILABLE, INTERNAL), it automatically reconnects with exponential backoff.
+ * opens a Subscribe stream that starts right after the snapshot, so no change is
+ * missed in between. On transient errors (UNAVAILABLE, INTERNAL), it automatically
+ * reconnects with exponential backoff and reports changes made in the meantime.
  *
  * Subscription errors (both retryable and fatal) are emitted as `'subscriptionError'`
  * events. Retryable errors trigger automatic reconnection; fatal errors cause the
@@ -341,6 +391,8 @@ export class ConfigWatcher extends EventEmitter {
 	private stopped = false;
 	private stream: ClientReadableStream<SubscribeResponse> | null = null;
 	private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	/** Config version of the last snapshot. 0 means that the tenant has no config yet. */
+	private snapshotVersion = 0;
 
 	/** @internal */
 	constructor(
@@ -439,14 +491,18 @@ export class ConfigWatcher extends EventEmitter {
 		this.fields.set(path, wf as WatchedField<unknown>);
 
 		if (this.started) {
-			await this.loadSnapshotForFields([path]);
+			const snapshot = await this.fetchSnapshot();
+			wf._loadInitial(snapshot.values.get(path) ?? null, snapshot.version);
+			// The old stream was still open, so it may have delivered changes that
+			// are newer than the snapshot. Keep those.
+			for (const field of this.fields.values()) {
+				if (field._version < snapshot.version) {
+					field._reload(snapshot.values.get(field.path) ?? null, snapshot.version);
+				}
+			}
 			if (this.reconnectTimer !== null) {
 				clearTimeout(this.reconnectTimer);
 				this.reconnectTimer = null;
-			}
-			if (this.stream) {
-				this.stream.cancel();
-				this.stream = null;
 			}
 			this.subscribe();
 		}
@@ -472,7 +528,10 @@ export class ConfigWatcher extends EventEmitter {
 		this.stopped = false;
 
 		// Load initial snapshot.
-		await this.loadSnapshot();
+		const snapshot = await this.fetchSnapshot();
+		for (const field of this.fields.values()) {
+			field._loadInitial(snapshot.values.get(field.path) ?? null, snapshot.version);
+		}
 
 		// Start the subscribe stream.
 		this.subscribe();
@@ -523,29 +582,19 @@ export class ConfigWatcher extends EventEmitter {
 		await this.stop();
 	}
 
-	private async loadSnapshot(): Promise<void> {
-		await this.loadSnapshotForFields([...this.fields.keys()]);
-	}
-
-	private async loadSnapshotForFields(paths: string[]): Promise<void> {
+	/** Fetch the current config and remember its version as the resume point. */
+	private async fetchSnapshot(): Promise<Snapshot> {
 		const resp = await this.callGetConfig({
 			tenantId: this.tenantId,
 			includeDescriptions: false,
 		});
 
-		const valueMap = new Map<string, string>();
-		if (resp.config) {
-			for (const cv of resp.config.values) {
-				valueMap.set(cv.fieldPath, typedValueToString(cv.value));
-			}
+		const values = new Map<string, string>();
+		for (const cv of resp.config?.values ?? []) {
+			values.set(cv.fieldPath, typedValueToString(cv.value));
 		}
-
-		for (const path of paths) {
-			const field = this.fields.get(path);
-			if (field) {
-				field._loadInitial(valueMap.get(path) ?? null);
-			}
-		}
+		this.snapshotVersion = resp.config?.version ?? 0;
+		return { values, version: this.snapshotVersion };
 	}
 
 	private subscribe(initialBackoff = INITIAL_RECONNECT_BACKOFF): void {
@@ -557,35 +606,48 @@ export class ConfigWatcher extends EventEmitter {
 		const request: SubscribeRequest = {
 			tenantId: this.tenantId,
 			fieldPaths,
+			// Replay changes made after the snapshot, so that none is missed before the
+			// stream opens. The server rejects this for a tenant that has no config.
+			startVersion: this.snapshotVersion > 0 ? this.snapshotVersion + 1 : undefined,
 		};
 
-		this.stream = this.configStub.subscribe(request, this.metadata);
+		const previous = this.stream;
+		const stream = this.configStub.subscribe(request, this.metadata);
+		this.stream = stream;
+		// Cancelling a stream makes it emit an error. The handlers below ignore
+		// events from a stream that has been replaced.
+		previous?.cancel();
 
 		let backoff = initialBackoff;
 
-		this.stream.on("data", (resp: SubscribeResponse) => {
+		stream.on("data", (resp: SubscribeResponse) => {
+			if (this.stream !== stream) {
+				return;
+			}
 			backoff = INITIAL_RECONNECT_BACKOFF;
 			this.processChange(resp);
 		});
 
-		this.stream.on("error", (err: ServiceError) => {
-			if (this.stopped) {
+		stream.on("error", (err: ServiceError) => {
+			if (this.stopped || this.stream !== stream) {
 				return;
 			}
 
 			this.emit("subscriptionError", mapGrpcError(err));
 
 			if (isRetryableError(err)) {
+				this.stream = null;
 				this.scheduleReconnect(backoff);
 			} else {
 				void this.stop();
 			}
 		});
 
-		this.stream.on("end", () => {
-			if (this.stopped) {
+		stream.on("end", () => {
+			if (this.stopped || this.stream !== stream) {
 				return;
 			}
+			this.stream = null;
 			// Server ended the stream (graceful shutdown). Reconnect.
 			this.scheduleReconnect(backoff);
 		});
@@ -610,11 +672,18 @@ export class ConfigWatcher extends EventEmitter {
 		if (this.stopped) {
 			return;
 		}
+		let snapshot: Snapshot;
 		try {
-			await this.loadSnapshot();
+			snapshot = await this.fetchSnapshot();
 		} catch {
 			this.scheduleReconnect(backoff);
 			return;
+		}
+		if (this.stopped) {
+			return;
+		}
+		for (const field of this.fields.values()) {
+			field._reload(snapshot.values.get(field.path) ?? null, snapshot.version);
 		}
 		this.subscribe(INITIAL_RECONNECT_BACKOFF);
 	}
@@ -630,8 +699,13 @@ export class ConfigWatcher extends EventEmitter {
 			// Change for an unregistered field -- ignore.
 			return;
 		}
+		if (ch.version < field._version) {
+			// Replayed change that is older than the current value -- ignore.
+			return;
+		}
 
-		const oldRaw = ch.oldValue ? typedValueToString(ch.oldValue) : null;
+		// Replayed changes come without the old value.
+		const oldRaw = ch.oldValue ? typedValueToString(ch.oldValue) : field._rawValue;
 		const newRaw = ch.newValue ? typedValueToString(ch.newValue) : null;
 
 		const change: Change = {
