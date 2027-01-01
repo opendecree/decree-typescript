@@ -1473,6 +1473,250 @@ describe("ConfigWatcher", () => {
 		});
 	});
 
+	describe("missed changes", () => {
+		function snapshot(version: number, values: Record<string, string>): void {
+			configStub.getConfig.mockImplementationOnce(
+				(_req: unknown, _meta: unknown, _opts: unknown, cb: (...args: unknown[]) => void) => {
+					cb(null, {
+						config: {
+							tenantId: "tenant-1",
+							version,
+							values: Object.entries(values).map(([fieldPath, stringValue]) => ({
+								fieldPath,
+								value: { stringValue },
+								checksum: "x",
+							})),
+						},
+					});
+				},
+			);
+		}
+
+		function change(version: number, fieldPath: string, value: string): unknown {
+			return {
+				change: {
+					tenantId: "tenant-1",
+					version,
+					fieldPath,
+					newValue: { stringValue: value },
+					changedBy: "alice",
+				},
+			};
+		}
+
+		function startVersions(): unknown[] {
+			return configStub.subscribe.mock.calls.map(
+				(call) => (call[0] as { startVersion?: number }).startVersion,
+			);
+		}
+
+		async function nextChange(field: WatchedField<unknown>): Promise<Change> {
+			const result = await field[Symbol.asyncIterator]().next();
+			return result.value as Change;
+		}
+
+		/** A stream that reports its cancellation as an error, like grpc-js does. */
+		function createCancellableStream(): ReturnType<typeof createMockStream> {
+			const stream = createMockStream();
+			stream.cancel.mockImplementation(() => {
+				queueMicrotask(() => stream.emit("error", makeServiceError(status.CANCELLED, "cancelled")));
+			});
+			return stream;
+		}
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it("subscribes from the version after the snapshot and fills in the old value", async () => {
+			const watcher = createWatcher();
+			const name = watcher.field("name", String, { default: "" });
+			snapshot(4, { name: "a" });
+			await watcher.start();
+
+			expect(startVersions()).toEqual([5]);
+
+			mockStream.emit("data", change(5, "name", "b"));
+
+			expect(await nextChange(name)).toEqual({
+				fieldPath: "name",
+				oldValue: "a",
+				newValue: "b",
+				version: 5,
+				changedBy: "alice",
+			});
+			await watcher.stop();
+		});
+
+		it("omits the start version for a tenant without config", async () => {
+			const watcher = createWatcher();
+			watcher.field("name", String, { default: "" });
+			snapshot(0, {});
+			await watcher.start();
+
+			expect(startVersions()).toEqual([undefined]);
+			await watcher.stop();
+		});
+
+		it("reports fields that changed while disconnected", async () => {
+			vi.useFakeTimers();
+			const watcher = createWatcher();
+			const name = watcher.field("name", String, { default: "" });
+			const gone = watcher.field("gone", String, { default: "unset" });
+			const same = watcher.field("same", String, { default: "" });
+			const onName = vi.fn();
+			const onGone = vi.fn();
+			const onSame = vi.fn();
+			name.on("change", onName);
+			gone.on("change", onGone);
+			same.on("change", onSame);
+			snapshot(1, { name: "a", gone: "x", same: "s" });
+			await watcher.start();
+
+			configStub.subscribe.mockReturnValue(createMockStream());
+			snapshot(3, { name: "b", same: "s" });
+			mockStream.emit("end");
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(onName.mock.calls).toEqual([["a", "b"]]);
+			expect(onGone.mock.calls).toEqual([["x", "unset"]]);
+			expect(onSame).not.toHaveBeenCalled();
+			expect(await nextChange(name)).toEqual({
+				fieldPath: "name",
+				oldValue: "a",
+				newValue: "b",
+				version: 3,
+				changedBy: "",
+			});
+			expect(startVersions()).toEqual([2, 4]);
+			await watcher.stop();
+		});
+
+		it("reports nothing when stopped while the reconnect snapshot is loading", async () => {
+			vi.useFakeTimers();
+			const watcher = createWatcher();
+			const name = watcher.field("name", String, { default: "" });
+			const onName = vi.fn();
+			name.on("change", onName);
+			snapshot(1, { name: "a" });
+			await watcher.start();
+
+			configStub.getConfig.mockImplementationOnce(
+				(_req: unknown, _meta: unknown, _opts: unknown, cb: (...args: unknown[]) => void) => {
+					void watcher.stop();
+					cb(null, {
+						config: { version: 2, values: [{ fieldPath: "name", value: { stringValue: "b" } }] },
+					});
+				},
+			);
+			mockStream.emit("end");
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(onName).not.toHaveBeenCalled();
+			expect(configStub.subscribe).toHaveBeenCalledTimes(1);
+		});
+
+		it("accepts lower versions after a reconnect to a server that was reset", async () => {
+			vi.useFakeTimers();
+			const watcher = createWatcher();
+			const name = watcher.field("name", String, { default: "" });
+			snapshot(9, { name: "a" });
+			await watcher.start();
+
+			const newStream = createMockStream();
+			configStub.subscribe.mockReturnValue(newStream);
+			snapshot(1, { name: "a" });
+			mockStream.emit("end");
+			await vi.advanceTimersByTimeAsync(60_000);
+			newStream.emit("data", change(2, "name", "b"));
+
+			expect(name.value).toBe("b");
+			await watcher.stop();
+		});
+
+		it("reconnects once when a stream emits both an error and an end", async () => {
+			vi.useFakeTimers();
+			const watcher = createWatcher();
+			watcher.field("name", String, { default: "" });
+			mockGetConfigSuccess([]);
+			await watcher.start();
+
+			configStub.subscribe.mockReturnValue(createMockStream());
+			mockStream.emit("error", makeServiceError(status.UNAVAILABLE, "down"));
+			mockStream.emit("end");
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(configStub.subscribe).toHaveBeenCalledTimes(2);
+			await watcher.stop();
+		});
+
+		it("addField() keeps the watcher running when the old stream is cancelled", async () => {
+			mockStream = createCancellableStream();
+			configStub.subscribe.mockReturnValue(mockStream);
+			const watcher = createWatcher();
+			const errors = vi.fn();
+			watcher.on("subscriptionError", errors);
+			watcher.field("name", String, { default: "" });
+			snapshot(1, { name: "a" });
+			await watcher.start();
+
+			const newStream = createMockStream();
+			configStub.subscribe.mockReturnValue(newStream);
+			snapshot(1, { name: "a", label: "l1" });
+			const label = await watcher.addField("label", String, { default: "" });
+			await new Promise((resolve) => setImmediate(resolve));
+			newStream.emit("data", change(2, "label", "l2"));
+			mockStream.emit("data", change(3, "label", "from the old stream"));
+
+			expect(errors).not.toHaveBeenCalled();
+			expect(label.value).toBe("l2");
+			await watcher.stop();
+		});
+
+		it("addField() keeps newer stream values and reports changes the stream missed", async () => {
+			const watcher = createWatcher();
+			const newer = watcher.field("newer", String, { default: "" });
+			const missed = watcher.field("missed", String, { default: "" });
+			snapshot(1, { newer: "n1", missed: "m1" });
+			await watcher.start();
+			const onNewer = vi.fn();
+			const onMissed = vi.fn();
+			newer.on("change", onNewer);
+			missed.on("change", onMissed);
+
+			// The stream delivers versions 3 and 4 while the snapshot of version 2 is loading.
+			configStub.getConfig.mockImplementationOnce(
+				(_req: unknown, _meta: unknown, _opts: unknown, cb: (...args: unknown[]) => void) => {
+					mockStream.emit("data", change(3, "newer", "n3"));
+					mockStream.emit("data", change(4, "newer", "n4"));
+					cb(null, {
+						config: {
+							version: 2,
+							values: [
+								{ fieldPath: "newer", value: { stringValue: "n1" } },
+								{ fieldPath: "missed", value: { stringValue: "m2" } },
+							],
+						},
+					});
+				},
+			);
+			const newStream = createMockStream();
+			configStub.subscribe.mockReturnValue(newStream);
+			await watcher.addField("added", String, { default: "" });
+			// The server replays everything after version 2.
+			newStream.emit("data", change(3, "newer", "n3"));
+			newStream.emit("data", change(4, "newer", "n4"));
+
+			expect(startVersions()).toEqual([2, 3]);
+			expect(onNewer.mock.calls).toEqual([
+				["n1", "n3"],
+				["n3", "n4"],
+			]);
+			expect(onMissed.mock.calls).toEqual([["m1", "m2"]]);
+			await watcher.stop();
+		});
+	});
+
 	describe("stopped guards", () => {
 		it("ignores stream error after stop", async () => {
 			const watcher = createWatcher();

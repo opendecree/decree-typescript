@@ -20,6 +20,7 @@ export interface Change {
 	readonly oldValue: string | null;
 	readonly newValue: string | null;
 	readonly version: number;
+	/** Who made the change. Empty if the watcher found the change when it reconnected. */
 	readonly changedBy: string;
 }
 

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The watcher no longer misses a change that is made while it starts, between loading the current values and opening the stream.
+- `addField()` no longer stops the watcher when it is called after `start()`.
+- When the watcher reconnects, fields that changed in the meantime now emit a `'change'` event. Before, only their value was updated.
+
 ## [0.4.0-alpha.2] - 2027-01-01
 
 ### Changed

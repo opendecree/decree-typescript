@@ -125,6 +125,11 @@ The Subscribe stream reconnects automatically on transient gRPC errors
 
 Non-retryable errors (e.g., `PERMISSION_DENIED`) stop the watcher.
 
+After reconnecting, the watcher loads the current values again. If a field
+changed in the meantime, it emits one `'change'` event, and its async iterator
+yields one `Change`, with the latest value. Values that the field had in between
+are not reported, and `changedBy` is empty.
+
 ## Lifecycle
 
 ### Registering Fields
