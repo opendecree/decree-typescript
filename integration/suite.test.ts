@@ -1,8 +1,8 @@
 /**
  * Integration tests against a real decree server (docker-compose fixture).
  *
- * Gated on DECREE_INTEGRATION=1. Covers: snapshot, watch, reconnect,
- * set with checksum, and set with abort.
+ * Gated on DECREE_INTEGRATION=1. Covers: snapshot, writes of every field type,
+ * watch, reconnect, set with checksum, and set with abort.
  *
  * Run: DECREE_INTEGRATION=1 npm run test:integration
  */
@@ -10,7 +10,8 @@
 import { credentials, Metadata } from "@grpc/grpc-js";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { ConfigClient } from "../src/client.js";
-import { CancelledError, ChecksumMismatchError } from "../src/errors.js";
+import { durationValue, integerValue, jsonValue, urlValue } from "../src/convert.js";
+import { CancelledError, ChecksumMismatchError, InvalidArgumentError } from "../src/errors.js";
 import { ConfigServiceClient } from "../src/generated/centralconfig/v1/config_service.js";
 
 const tenantId = inject("tenantId");
@@ -59,6 +60,62 @@ describe("snapshot", () => {
 		expect(fee).toBe("0.5%");
 		expect(count).toBe(42);
 		expect(enabled).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Writes — the server accepts only the exact variant of each field type
+// ---------------------------------------------------------------------------
+
+describe("writes of every field type", () => {
+	const time = new Date("2026-01-02T03:04:05Z");
+
+	it.each([
+		["types.integer", "7", () => client.setInteger(tenantId, "types.integer", 7)],
+		["types.number", "0.25", () => client.setNumber(tenantId, "types.number", 0.25)],
+		["types.string", "text", () => client.set(tenantId, "types.string", "text")],
+		["types.bool", "true", () => client.setBool(tenantId, "types.bool", true)],
+		["types.time", time.toISOString(), () => client.setTime(tenantId, "types.time", time)],
+		["types.duration", "90m", () => client.setDuration(tenantId, "types.duration", "1h30m")],
+		[
+			"types.url",
+			"https://example.com/a",
+			() => client.setUrl(tenantId, "types.url", "https://example.com/a"),
+		],
+		["types.json", '{"a":[1,2]}', () => client.setJson(tenantId, "types.json", { a: [1, 2] })],
+	])("%s is written by its setter and read back", async (path, expected, write) => {
+		await write();
+		expect(await client.get(tenantId, path)).toBe(expected);
+	});
+
+	it("setMany() writes all types in one request", async () => {
+		await client.setMany(tenantId, {
+			"types.integer": integerValue(-8),
+			"types.number": 1.5,
+			"types.string": "other",
+			"types.bool": false,
+			"types.time": time,
+			"types.duration": durationValue("500ms"),
+			"types.url": urlValue("https://example.com/b"),
+			"types.json": jsonValue([1]),
+		});
+
+		expect(await client.getAll(tenantId)).toMatchObject({
+			"types.integer": "-8",
+			"types.number": "1.5",
+			"types.string": "other",
+			"types.bool": "false",
+			"types.time": time.toISOString(),
+			"types.duration": "0.5s",
+			"types.url": "https://example.com/b",
+			"types.json": "[1]",
+		});
+	});
+
+	it("rejects a number for an integer field", async () => {
+		await expect(client.setNumber(tenantId, "types.integer", 7)).rejects.toThrow(
+			InvalidArgumentError,
+		);
 	});
 });
 

@@ -13,7 +13,15 @@ export { createChannel } from "./channel.js";
 export { ConfigClient } from "./client.js";
 export { checkVersionCompatible, parseVersion, satisfies } from "./compat.js";
 export type { Converter, SetValue } from "./convert.js";
-export { convertValue, typedValueToString, valueToTyped } from "./convert.js";
+export {
+	convertValue,
+	durationValue,
+	integerValue,
+	jsonValue,
+	typedValueToString,
+	urlValue,
+	valueToTyped,
+} from "./convert.js";
 // Error hierarchy
 export {
 	AlreadyExistsError,

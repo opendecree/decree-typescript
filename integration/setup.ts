@@ -9,7 +9,6 @@
 import { credentials, Metadata, type ServiceError } from "@grpc/grpc-js";
 import type { GlobalSetupContext } from "vitest/node";
 import { ConfigClient } from "../src/client.js";
-import { ConfigServiceClient } from "../src/generated/centralconfig/v1/config_service.js";
 import { SchemaServiceClient } from "../src/generated/centralconfig/v1/schema_service.js";
 import { FieldType } from "../src/generated/centralconfig/v1/types.js";
 
@@ -86,6 +85,24 @@ export async function setup({ provide }: GlobalSetupContext) {
 					examples: {},
 					tags: [],
 				},
+				// One field per schema type, for the write tests.
+				...[
+					{ path: "types.integer", type: FieldType.FIELD_TYPE_INT },
+					{ path: "types.number", type: FieldType.FIELD_TYPE_NUMBER },
+					{ path: "types.string", type: FieldType.FIELD_TYPE_STRING },
+					{ path: "types.bool", type: FieldType.FIELD_TYPE_BOOL },
+					{ path: "types.time", type: FieldType.FIELD_TYPE_TIME },
+					{ path: "types.duration", type: FieldType.FIELD_TYPE_DURATION },
+					{ path: "types.url", type: FieldType.FIELD_TYPE_URL },
+					{ path: "types.json", type: FieldType.FIELD_TYPE_JSON },
+				].map((field) => ({
+					...field,
+					constraints: undefined,
+					nullable: true,
+					deprecated: false,
+					examples: {},
+					tags: [],
+				})),
 			],
 		},
 		meta,
@@ -114,16 +131,10 @@ export async function setup({ provide }: GlobalSetupContext) {
 		role: "superadmin",
 		retry: false,
 	});
-	const rawConfig = new ConfigServiceClient(serverAddr, creds);
 	await configClient.set(tenantId, "app.fee", "0.5%");
-	await promisify(
-		rawConfig.setField.bind(rawConfig),
-		{ tenantId, fieldPath: "app.count", value: { integerValue: 42 } },
-		meta,
-	);
+	await configClient.setInteger(tenantId, "app.count", 42);
 	await configClient.setBool(tenantId, "app.enabled", true);
 	configClient.close();
-	rawConfig.close();
 
 	provide("tenantId", tenantId);
 	provide("schemaId", schemaId);

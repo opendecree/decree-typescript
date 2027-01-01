@@ -30,7 +30,7 @@ try {
   console.log(fee); // "0.5%"
 
   // Write a value
-  await client.set('tenant-id', 'payments.fee', '1.0%');
+  await client.setNumber('tenant-id', 'payments.fee', 0.01);
 } finally {
   client.close();
 }
@@ -67,12 +67,17 @@ const fee = await client.get('tenant-id', 'payments.fee', Number, {
 ## Set Multiple Values Atomically
 
 ```typescript
+import { integerValue } from '@opendecree/sdk';
+
 await client.setMany('tenant-id', {
-  'payments.fee': '0.5%',
-  'payments.retries': '3',
-  'payments.enabled': 'true',
+  'payments.fee': 0.005,
+  'payments.enabled': true,
+  'payments.retries': integerValue(3),
 });
 ```
+
+Each value must have the field's schema type. See
+[Writing values](configuration.md#writing-values) for all types.
 
 ## Clear a Value
 

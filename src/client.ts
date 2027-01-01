@@ -11,8 +11,12 @@ import { checkVersionCompatible } from "./compat.js";
 import {
 	type Converter,
 	convertValue,
+	durationValue,
+	integerValue,
+	jsonValue,
 	type SetValue,
 	typedValueToString,
+	urlValue,
 	valueToTyped,
 } from "./convert.js";
 import { mapGrpcError, NotFoundError } from "./errors.js";
@@ -32,6 +36,7 @@ import {
 	type GetServerInfoResponse,
 	ServerServiceClient as GrpcServerServiceClient,
 } from "./generated/centralconfig/v1/server_service.js";
+import type { TypedValue } from "./generated/centralconfig/v1/types.js";
 import {
 	READ_RETRYABLE_CODES,
 	WRITE_IDEMPOTENT_RETRYABLE_CODES,
@@ -246,9 +251,9 @@ export class ConfigClient {
 	}
 
 	/**
-	 * Set a config value. The value is sent as a string — the server
-	 * coerces it to the schema-defined type. For type-safe writes, prefer
-	 * setNumber(), setBool(), setTime(), or setDuration().
+	 * Set the value of a string field. The server does not convert strings to
+	 * other types. For other fields use setInteger(), setNumber(), setBool(),
+	 * setTime(), setDuration(), setUrl(), or setJson().
 	 */
 	set(
 		tenantId: string,
@@ -280,7 +285,25 @@ export class ConfigClient {
 		return this.withRetryAndMap(fn, codes);
 	}
 
-	/** Set a numeric config value. Sends the native number as a proto numberValue. */
+	/**
+	 * Set the value of an integer field. Rejects with InvalidArgumentError if
+	 * the value is not an integer, or is outside the safe integer range.
+	 */
+	setInteger(
+		tenantId: string,
+		fieldPath: string,
+		value: number,
+		options?: {
+			timeout?: number;
+			idempotencyKey?: string;
+			signal?: AbortSignal;
+			expectedChecksum?: string;
+		},
+	): Promise<void> {
+		return this.setTyped(tenantId, fieldPath, () => integerValue(value), options);
+	}
+
+	/** Set the value of a number field. For integer fields use setInteger(). */
 	setNumber(
 		tenantId: string,
 		fieldPath: string,
@@ -292,7 +315,7 @@ export class ConfigClient {
 			expectedChecksum?: string;
 		},
 	): Promise<void> {
-		return this.setTyped(tenantId, fieldPath, value, options);
+		return this.setTyped(tenantId, fieldPath, () => valueToTyped(value), options);
 	}
 
 	/** Set a boolean config value. Sends the native boolean as a proto boolValue. */
@@ -307,7 +330,7 @@ export class ConfigClient {
 			expectedChecksum?: string;
 		},
 	): Promise<void> {
-		return this.setTyped(tenantId, fieldPath, value, options);
+		return this.setTyped(tenantId, fieldPath, () => valueToTyped(value), options);
 	}
 
 	/** Set a timestamp config value. Sends the Date as a proto timeValue. */
@@ -322,12 +345,13 @@ export class ConfigClient {
 			expectedChecksum?: string;
 		},
 	): Promise<void> {
-		return this.setTyped(tenantId, fieldPath, value, options);
+		return this.setTyped(tenantId, fieldPath, () => valueToTyped(value), options);
 	}
 
 	/**
-	 * Set a duration config value. The value must be a duration string
-	 * (e.g. "1h30m", "300s") — the server parses and validates the format.
+	 * Set the value of a duration field from a Go-style duration string, e.g.
+	 * "1h30m", "300s", or "500ms". Rejects with InvalidArgumentError if the
+	 * string is not a valid duration.
 	 */
 	setDuration(
 		tenantId: string,
@@ -340,13 +364,49 @@ export class ConfigClient {
 			expectedChecksum?: string;
 		},
 	): Promise<void> {
-		return this.setTyped(tenantId, fieldPath, value, options);
+		return this.setTyped(tenantId, fieldPath, () => durationValue(value), options);
+	}
+
+	/** Set the value of a url field. The server requires an absolute URL. */
+	setUrl(
+		tenantId: string,
+		fieldPath: string,
+		value: string | URL,
+		options?: {
+			timeout?: number;
+			idempotencyKey?: string;
+			signal?: AbortSignal;
+			expectedChecksum?: string;
+		},
+	): Promise<void> {
+		return this.setTyped(tenantId, fieldPath, () => urlValue(value), options);
+	}
+
+	/**
+	 * Set the value of a json field. Pass the object or array itself, not an
+	 * encoded string.
+	 */
+	setJson(
+		tenantId: string,
+		fieldPath: string,
+		value: object,
+		options?: {
+			timeout?: number;
+			idempotencyKey?: string;
+			signal?: AbortSignal;
+			expectedChecksum?: string;
+		},
+	): Promise<void> {
+		return this.setTyped(tenantId, fieldPath, () => jsonValue(value), options);
 	}
 
 	/**
 	 * Atomically set multiple config values.
 	 *
-	 * @param values - Record mapping field paths to typed values (string, number, boolean, or Date).
+	 * Strings, numbers, booleans, and Dates are for fields of those types. Wrap the values of
+	 * other fields with integerValue(), durationValue(), urlValue(), or jsonValue().
+	 *
+	 * @param values - Record mapping field paths to values.
 	 * @param options - Optional description for the audit log, idempotency key for safe DEADLINE_EXCEEDED retries,
 	 *   and per-field expected checksums for optimistic concurrency control.
 	 */
@@ -472,7 +532,8 @@ export class ConfigClient {
 	private setTyped(
 		tenantId: string,
 		fieldPath: string,
-		value: SetValue,
+		// Called inside the async function, so a bad value rejects the promise.
+		toTyped: () => TypedValue,
 		options?: {
 			timeout?: number;
 			idempotencyKey?: string;
@@ -485,7 +546,7 @@ export class ConfigClient {
 				{
 					tenantId,
 					fieldPath,
-					value: valueToTyped(value),
+					value: toTyped(),
 					expectedChecksum: options?.expectedChecksum,
 				},
 				options?.timeout,

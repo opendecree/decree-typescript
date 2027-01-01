@@ -44,12 +44,14 @@ const enabled = await client.get('tenant-id', 'payments.enabled', Boolean);
 const optional = await client.get('tenant-id', 'payments.fee', Number, { nullable: true });
 
 // Set values
-await client.set('tenant-id', 'payments.fee', '0.5%');
+await client.set('tenant-id', 'payments.currency', 'USD');   // string field
+await client.setNumber('tenant-id', 'payments.fee', 0.005);  // number field
+await client.setInteger('tenant-id', 'payments.retries', 3); // integer field
 
 // Set multiple values atomically
 await client.setMany('tenant-id', {
-  'payments.fee': '0.5%',
-  'payments.retries': '3',
+  'payments.fee': 0.005,
+  'payments.enabled': true,
 });
 ```
 
