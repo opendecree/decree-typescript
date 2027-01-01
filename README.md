@@ -49,6 +49,7 @@ const optional = await client.get('tenant-id', 'payments.fee', Number, { nullabl
 // Set values
 await client.set('tenant-id', 'payments.currency', 'USD');   // string field
 await client.setNumber('tenant-id', 'payments.fee', 0.005);  // number field
+await client.setInteger('tenant-id', 'payments.retries', 3); // integer field
 
 // Set multiple values atomically
 await client.setMany('tenant-id', {

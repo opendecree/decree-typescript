@@ -10,6 +10,7 @@
 import { Metadata, Server, ServerCredentials, status } from "@grpc/grpc-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigClient } from "../src/client.js";
+import { durationValue, integerValue, jsonValue, urlValue } from "../src/convert.js";
 import { NotFoundError } from "../src/errors.js";
 import { ConfigServiceService } from "../src/generated/centralconfig/v1/config_service.js";
 import { ServerServiceService } from "../src/generated/centralconfig/v1/server_service.js";
@@ -257,6 +258,29 @@ describe("contract", () => {
 			});
 			expect(updates.find((u) => u.fieldPath === "b")?.value).toMatchObject({ numberValue: 42 });
 			expect(updates.find((u) => u.fieldPath === "c")?.value).toMatchObject({ boolValue: true });
+		});
+
+		it("sends wrapped integer, duration, url, and json values", async () => {
+			let received: Record<string, unknown> | undefined;
+			handleSetFields = (req, cb) => {
+				received = req as Record<string, unknown>;
+				cb(null, { configVersion: undefined });
+			};
+
+			await client.setMany("tenant-1", {
+				a: integerValue(-3),
+				b: durationValue("-1.5s"),
+				c: urlValue("https://example.com"),
+				d: jsonValue({ k: [1] }),
+			});
+
+			const updates = received?.updates as Array<{ fieldPath: string; value: unknown }>;
+			expect(updates.map((u) => u.value)).toMatchObject([
+				{ integerValue: -3 },
+				{ durationValue: { seconds: -1, nanos: -500_000_000 } },
+				{ urlValue: "https://example.com" },
+				{ jsonValue: '{"k":[1]}' },
+			]);
 		});
 	});
 

@@ -6,19 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.4.0-alpha.2] - 2026-12-31
+## [0.4.0-alpha.2] - 2027-01-01
 
 ### Changed
 
 - Proto stubs regenerated for decree v0.12.0-alpha.6
 
+### Added
+
+- `setInteger()`, `setUrl()`, and `setJson()` on `ConfigClient`
+- `integerValue()`, `durationValue()`, `urlValue()`, and `jsonValue()` to write integer, duration, URL, and JSON fields with `setMany()`
+
 ### Fixed
 
+- Integer, duration, URL, and JSON fields can now be written. The server requires the exact type of the field, and the SDK sent strings and numbers only. `setDuration()` still takes a string such as `"1h30m"`, and now rejects an invalid one before it calls the server.
 - Importing the SDK after a clean install no longer fails with `Cannot find package '@bufbuild/protobuf'`. The generated stubs need this package, and it is now declared as a dependency.
-
-### Known issues
-
-- Writing to integer, duration, URL, and JSON fields fails with `InvalidArgumentError`. String, number, bool, and time fields work.
 
 ## [0.4.0-alpha.1] - 2026-06-21
 
@@ -27,7 +29,7 @@ This version fails on import unless `@bufbuild/protobuf` is installed. Use 0.4.0
 ### Added
 
 - `tls` client option for a custom CA and mTLS
-- `setNumber()`, `setBool()`, `setTime()`, and `setDuration()`; `setMany()` also accepts numbers, booleans, and dates
+- `setNumber()`, `setBool()`, `setTime()`, and `setDuration()` (`setDuration()` works from 0.4.0-alpha.2); `setMany()` also accepts numbers, booleans, and dates
 - `expectedChecksum` option on `set()` and `setNull()`, and `expectedChecksums` on `setMany()`, to prevent lost updates
 - `timeout` and `signal` (`AbortSignal`) options per call
 - `setToken()` to replace the JWT of a running client

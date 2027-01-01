@@ -6,6 +6,7 @@ import {
 	DeadlineExceededError,
 	DecreeError,
 	IncompatibleServerError,
+	InvalidArgumentError,
 	NotFoundError,
 	UnavailableError,
 } from "../src/errors.js";
@@ -378,23 +379,49 @@ describe("ConfigClient", () => {
 		});
 	});
 
-	describe("setDuration()", () => {
-		it("calls setField with stringValue for duration string", async () => {
+	describe("typed setters", () => {
+		beforeEach(() => {
 			configStub.setField.mockImplementation(
 				(_req: unknown, _meta: unknown, _opts: unknown, cb: (...args: unknown[]) => void) => {
 					cb(null, { configVersion: { version: 1 } });
 				},
 			);
+		});
 
-			await client.setDuration("tenant-1", "cache.ttl", "1h30m");
+		const opts = { expectedChecksum: "cs1" };
+		it.each([
+			["setInteger", () => client.setInteger("t1", "f", 42, opts), { integerValue: 42 }],
+			[
+				"setDuration",
+				() => client.setDuration("t1", "f", "1h30m", opts),
+				{ durationValue: { seconds: 5400, nanos: 0 } },
+			],
+			[
+				"setUrl",
+				() => client.setUrl("t1", "f", "https://example.com", opts),
+				{ urlValue: "https://example.com" },
+			],
+			["setJson", () => client.setJson("t1", "f", { a: 1 }, opts), { jsonValue: '{"a":1}' }],
+		])("%s() sends the matching proto variant", async (_name, write, value) => {
+			await write();
 
-			const callArgs = configStub.setField.mock.calls[0];
-			expect(callArgs?.[0]).toEqual({
-				tenantId: "tenant-1",
-				fieldPath: "cache.ttl",
-				value: { stringValue: "1h30m" },
-				expectedChecksum: undefined,
+			expect(configStub.setField.mock.calls[0]?.[0]).toEqual({
+				tenantId: "t1",
+				fieldPath: "f",
+				value,
+				expectedChecksum: "cs1",
 			});
+		});
+
+		it.each([
+			["setInteger", () => client.setInteger("t1", "f", 1.5)],
+			["setDuration", () => client.setDuration("t1", "f", "soon")],
+			["setJson", () => client.setJson("t1", "f", '{"a":1}' as unknown as object)],
+		])("%s() rejects a bad value without calling the server", async (_name, write) => {
+			// A synchronous throw would escape .catch() on the returned promise.
+			const result = write();
+			await expect(result).rejects.toThrow(InvalidArgumentError);
+			expect(configStub.setField).not.toHaveBeenCalled();
 		});
 	});
 

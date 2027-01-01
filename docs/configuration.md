@@ -146,47 +146,68 @@ individual values yourself (e.g. `Number(config['payments.fee'])`), or use
 
 ### Writing values
 
-`set()` sends the value as a string and lets the server coerce it to the
-schema-defined type. For type-safe writes that send a native proto value, prefer
-the typed setters:
+The server requires a value of the field's exact schema type and does not convert
+between types. Use the setter that matches the field. A value of another type fails
+with an `InvalidArgumentError`.
+
+| Schema type | Setter | Value |
+|-------------|--------|-------|
+| `string` | `set` | `string` |
+| `integer` | `setInteger` | `number`, a whole number in the safe integer range |
+| `number` | `setNumber` | `number` |
+| `bool` | `setBool` | `boolean` |
+| `time` | `setTime` | `Date` |
+| `duration` | `setDuration` | `string`, e.g. `"24h"`, `"1h30m"`, `"1.5s"`, `"500ms"` |
+| `url` | `setUrl` | `string` or `URL`, must be absolute |
+| `json` | `setJson` | an object or an array, not an encoded string |
 
 ```typescript
-setNumber(tenantId: string, fieldPath: string, value: number, options?: SetOptions): Promise<void>
-setBool(tenantId: string, fieldPath: string, value: boolean, options?: SetOptions): Promise<void>
-setTime(tenantId: string, fieldPath: string, value: Date, options?: SetOptions): Promise<void>
-setDuration(tenantId: string, fieldPath: string, value: string, options?: SetOptions): Promise<void>
-```
-
-```typescript
+await client.set('tenant-id', 'payments.currency', 'USD');
+await client.setInteger('tenant-id', 'payments.retries', 3);
 await client.setNumber('tenant-id', 'payments.fee', 0.5);
 await client.setBool('tenant-id', 'payments.enabled', true);
 await client.setTime('tenant-id', 'payments.cutoff', new Date('2026-01-01T00:00:00Z'));
 await client.setDuration('tenant-id', 'payments.window', '24h');
+await client.setUrl('tenant-id', 'payments.endpoint', 'https://example.com/pay');
+await client.setJson('tenant-id', 'payments.options', { region: 'eu' });
 ```
 
 Notes:
 
-- `setNumber` sends a proto `numberValue`, `setBool` a `boolValue`, and
-  `setTime` a `timeValue` (from the `Date`).
-- `setDuration` takes a **duration string** (e.g. `"1h30m"`, `"300s"`,
-  `"500ms"`), not a number. It is sent as a string value and the server parses
-  and validates the duration format.
-- Each setter accepts the same `options` as `set()`: `timeout`,
-  `idempotencyKey` (see [Retry](#retry)), `signal` (an `AbortSignal`), and
+- `setInteger`, `setDuration`, and `setJson` check the value before they call the
+  server, and reject with an `InvalidArgumentError` if it does not fit.
+- All setters take `(tenantId, fieldPath, value, options?)`. The `options` are
+  `timeout`, `idempotencyKey` (see [Retry](#retry)), `signal` (an `AbortSignal`), and
   `expectedChecksum` for optimistic concurrency control.
+- `setNull` clears a field that is nullable.
 
 ### Writing multiple values atomically
 
-`setMany()` writes several fields in a single atomic request. The string-keyed
-record accepts **native JavaScript values** — `string`, `number`, `boolean`, or
-`Date` — and each is converted to the matching proto value (number →
-`numberValue`, boolean → `boolValue`, `Date` → `timeValue`, string →
-`stringValue`):
+`setMany()` writes several fields in a single atomic request. Strings, numbers,
+booleans, and `Date`s are for `string`, `number`, `bool`, and `time` fields. Wrap the
+values of other fields with the matching function:
+
+```typescript
+import { durationValue, integerValue, jsonValue, urlValue } from '@opendecree/sdk';
+
+await client.setMany('tenant-id', {
+  'payments.currency': 'USD',                            // string
+  'payments.fee': 0.5,                                   // number
+  'payments.enabled': true,                              // bool
+  'payments.cutoff': new Date('2026-01-01T00:00:00Z'),   // time
+  'payments.retries': integerValue(3),                   // integer
+  'payments.window': durationValue('24h'),               // duration
+  'payments.endpoint': urlValue('https://example.com/pay'), // url
+  'payments.options': jsonValue({ region: 'eu' }),       // json
+}, {
+  description: 'Q1 payment config update',
+});
+```
 
 ```typescript
 setMany(
   tenantId: string,
-  values: Record<string, string | number | boolean | Date>,
+  values: Record<string, string | number | boolean | Date | TypedValue>,
   options?: {
     description?: string;
     timeout?: number;
@@ -197,21 +218,10 @@ setMany(
 ): Promise<void>
 ```
 
-```typescript
-await client.setMany('tenant-id', {
-  'payments.fee': 0.5,                          // number
-  'payments.enabled': true,                     // boolean
-  'payments.cutoff': new Date('2026-01-01T00:00:00Z'), // Date
-  'payments.window': '24h',                     // string (e.g. a duration)
-}, {
-  description: 'Q1 payment config update',
-});
-```
-
 The optional `description` is recorded in the audit log. `expectedChecksums`
 maps individual field paths to their expected checksums for per-field optimistic
-concurrency control. As with the single-field setters, durations are passed as
-strings.
+concurrency control. `integerValue`, `durationValue`, and `jsonValue` throw an
+`InvalidArgumentError` if the value does not fit.
 
 ## Type Mapping
 
