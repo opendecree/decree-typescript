@@ -15,7 +15,7 @@ import { getTenantId } from "../shared.js";
 
 async function main(): Promise<void> {
   const tenantId = getTenantId();
-  const client = new ConfigClient("localhost:9090", { subject: "live-config-example" });
+  const client = new ConfigClient("localhost:9090", { subject: "live-config-example", insecure: true });
 
   const watcher = client.watch(tenantId);
 

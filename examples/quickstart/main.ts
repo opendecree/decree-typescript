@@ -16,7 +16,7 @@ async function main(): Promise<void> {
 	const tenantId = getTenantId();
 
 	// `await using` calls [Symbol.asyncDispose] automatically — no try/finally needed.
-	await using client = new ConfigClient("localhost:9090", { subject: "quickstart-example" });
+	await using client = new ConfigClient("localhost:9090", { subject: "quickstart-example", insecure: true });
 
 	// get() returns string by default.
 	const name = await client.get(tenantId, "app.name");
@@ -32,8 +32,8 @@ async function main(): Promise<void> {
 	const feeRate = await client.get(tenantId, "payments.fee_rate", Number);
 	console.log(`payments.fee_rate: ${feeRate}`);
 
-	// set() and setMany() for writes.
-	await client.set(tenantId, "app.debug", "true");
+	// set() writes string fields. Other types have their own methods, such as setBool().
+	await client.setBool(tenantId, "app.debug", true);
 	console.log("\nSet app.debug = true");
 
 	const updated = await client.get(tenantId, "app.debug", Boolean);

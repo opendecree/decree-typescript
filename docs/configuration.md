@@ -8,6 +8,7 @@ All options are optional. Pass them as the second argument to `ConfigClient`:
 import { ConfigClient } from '@opendecree/sdk';
 
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   subject: 'myapp',
   role: 'admin',
   timeout: 5000,
@@ -36,6 +37,7 @@ In development mode, identity is passed via gRPC metadata headers:
 
 ```typescript
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   subject: 'myapp',
   role: 'superadmin', // default
   tenantId: 'tenant-1',
@@ -50,6 +52,7 @@ tenants, pass a comma-separated list:
 
 ```typescript
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   subject: 'alice',
   role: 'admin',
   tenantId: 'tenant-1,tenant-2', // access to multiple tenants
@@ -384,6 +387,7 @@ If you set `retryableCodes` in `ClientOptions.retry`, that list overrides both r
 ```typescript
 // Custom retry
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   retry: {
     maxAttempts: 5,
     initialBackoff: 200,
@@ -394,6 +398,7 @@ const client = new ConfigClient('localhost:9090', {
 
 // Disable retry
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   retry: false,
 });
 ```
@@ -405,6 +410,7 @@ every gRPC call (get, set, getAll, setMany, version check):
 
 ```typescript
 const client = new ConfigClient('localhost:9090', {
+  insecure: true,
   timeout: 5000, // 5 seconds
 });
 ```
@@ -417,7 +423,7 @@ The SDK validates that the connected server is within a supported version range.
 Use `checkCompatibility()` to verify explicitly:
 
 ```typescript
-const client = new ConfigClient('localhost:9090');
+const client = new ConfigClient('localhost:9090', { insecure: true });
 await client.checkCompatibility();
 // Throws IncompatibleServerError if server version is outside >=0.8.0,<1.0.0
 ```

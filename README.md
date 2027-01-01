@@ -20,8 +20,10 @@ TypeScript SDK for [OpenDecree](https://github.com/opendecree/decree) -- schema-
 ## Install
 
 ```bash
-npm install @opendecree/sdk
+npm install @opendecree/sdk@alpha
 ```
+
+The SDK is in alpha. Without `@alpha`, npm installs the much older 0.1.0.
 
 ## Quick Start
 
@@ -31,7 +33,8 @@ The SDK implements `Symbol.dispose` / `Symbol.asyncDispose`, so you can use Type
 import { ConfigClient } from '@opendecree/sdk';
 
 // `using` closes the gRPC channel automatically when the block exits
-await using client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+// insecure: true is for a local server without TLS; leave it out in production
+await using client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 
 // Get config values (default: string)
 const fee = await client.get('tenant-id', 'payments.fee');
@@ -59,7 +62,7 @@ await client.setMany('tenant-id', {
 <summary>Prefer try/finally?</summary>
 
 ```typescript
-const client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+const client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 try {
   const fee = await client.get('tenant-id', 'payments.fee');
   // ...
@@ -76,7 +79,7 @@ try {
 ```typescript
 import { ConfigClient } from '@opendecree/sdk';
 
-await using client = new ConfigClient('localhost:9090', { subject: 'myapp' });
+await using client = new ConfigClient('localhost:9090', { subject: 'myapp', insecure: true });
 await using watcher = client.watch('tenant-id');
 
 // Register fields before starting

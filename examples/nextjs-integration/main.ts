@@ -36,7 +36,7 @@ let betaAccess: WatchedField<boolean>;
 
 async function initConfig(): Promise<void> {
   const tenantId = getTenantId();
-  client = new ConfigClient("localhost:9090", { subject: "nextjs-example" });
+  client = new ConfigClient("localhost:9090", { subject: "nextjs-example", insecure: true });
   watcher = client.watch(tenantId);
 
   rateLimit = watcher.field("server.rate_limit", Number, { default: 100 });
