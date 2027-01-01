@@ -99,7 +99,8 @@ const NANOS_PER_UNIT: Readonly<Record<string, bigint>> = {
 	h: 3600n * NANOS_PER_SECOND,
 };
 
-const DURATION_PART = /(\d+)?(?:\.(\d*))?(ns|us|\u00b5s|\u03bcs|ms|s|m|h)/y;
+/** The digit limits keep parsing fast. 19 digits hold every duration in range. */
+const DURATION_PART = /(\d{0,19})(?:\.(\d{0,30}))?(ns|us|\u00b5s|\u03bcs|ms|s|m|h)/y;
 
 /** The server holds durations as signed 64-bit nanoseconds. */
 const MAX_DURATION_NANOS = 2n ** 63n - 1n;
@@ -130,7 +131,7 @@ function parseDuration(value: string): { seconds: number; nanos: number } {
 			throw invalid();
 		}
 		const fraction = match[2] ?? "";
-		total += BigInt(match[1] ?? "0") * unit;
+		total += BigInt(match[1] || "0") * unit;
 		total += (BigInt(fraction || "0") * unit) / 10n ** BigInt(fraction.length);
 		pos = DURATION_PART.lastIndex;
 	}

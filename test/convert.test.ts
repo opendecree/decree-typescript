@@ -281,6 +281,14 @@ describe("durationValue", () => {
 		expect(() => durationValue("9223372036.854775808s")).toThrow(/out of range/);
 	});
 
+	it("rejects very long input quickly", () => {
+		const start = performance.now();
+		for (const input of ["9".repeat(1_000_000), `1.${"9".repeat(1_000_000)}s`]) {
+			expect(() => durationValue(input)).toThrow(InvalidArgumentError);
+		}
+		expect(performance.now() - start).toBeLessThan(1_000);
+	});
+
 	it("accepts the strings that reads return", () => {
 		for (const s of ["24h", "90m", "45s", "1.5s", "0s"]) {
 			expect(typedValueToString(durationValue(s))).toBe(s);
