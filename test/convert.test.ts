@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { convertValue, typedValueToString, valueToTyped } from "../src/convert.js";
-import { TypeMismatchError } from "../src/errors.js";
+import {
+	convertValue,
+	durationValue,
+	integerValue,
+	jsonValue,
+	typedValueToString,
+	urlValue,
+	valueToTyped,
+} from "../src/convert.js";
+import { InvalidArgumentError, TypeMismatchError } from "../src/errors.js";
 import type { TypedValue } from "../src/generated/centralconfig/v1/types.js";
 
 describe("convertValue", () => {
@@ -204,5 +212,98 @@ describe("valueToTyped", () => {
 	it("wraps Date as timeValue", () => {
 		const d = new Date("2024-01-15T00:00:00Z");
 		expect(valueToTyped(d)).toEqual({ timeValue: d });
+	});
+
+	it("returns a TypedValue as is", () => {
+		const tv = { urlValue: "https://example.com" };
+		expect(valueToTyped(tv)).toBe(tv);
+	});
+});
+
+describe("integerValue", () => {
+	it.each([0, 42, -1, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER])("wraps %d", (n) => {
+		expect(integerValue(n)).toEqual({ integerValue: n });
+	});
+
+	it.each([1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])("rejects %d", (n) => {
+		expect(() => integerValue(n)).toThrow(InvalidArgumentError);
+	});
+});
+
+describe("durationValue", () => {
+	it.each([
+		["24h", 86_400, 0],
+		["1h30m", 5_400, 0],
+		["300s", 300, 0],
+		["500ms", 0, 500_000_000],
+		["1.5s", 1, 500_000_000],
+		["1.s", 1, 0],
+		[".5h", 1_800, 0],
+		["250us", 0, 250_000],
+		["250\u00b5s", 0, 250_000],
+		["250\u03bcs", 0, 250_000],
+		["7ns", 0, 7],
+		["0.3ns", 0, 0],
+		["1h1m1.000000001s", 3_661, 1],
+		["-1.5s", -1, -500_000_000],
+		["+2m", 120, 0],
+		["0", 0, 0],
+		["0s", 0, 0],
+		["9223372036.854775807s", 9_223_372_036, 854_775_807],
+	])("parses %s", (input, seconds, nanos) => {
+		const parsed = durationValue(input).durationValue;
+		// "+ 0" turns -0 into 0, which toEqual treats as different.
+		expect({ seconds: (parsed?.seconds ?? 0) + 0, nanos: (parsed?.nanos ?? 0) + 0 }).toEqual({
+			seconds,
+			nanos,
+		});
+	});
+
+	it.each([
+		"",
+		"-",
+		"10",
+		"h",
+		".s",
+		"1d",
+		"1h ",
+		" 1h",
+		"1h30",
+		"--1s",
+		"1..5s",
+		"1e3s",
+		"forever",
+	])("rejects %j", (input) => {
+		expect(() => durationValue(input)).toThrow(InvalidArgumentError);
+	});
+
+	it("rejects a duration that does not fit the server's range", () => {
+		expect(() => durationValue("9223372036.854775808s")).toThrow(/out of range/);
+	});
+
+	it("accepts the strings that reads return", () => {
+		for (const s of ["24h", "90m", "45s", "1.5s", "0s"]) {
+			expect(typedValueToString(durationValue(s))).toBe(s);
+		}
+	});
+});
+
+describe("urlValue", () => {
+	it("wraps a string and a URL", () => {
+		expect(urlValue("https://example.com/a")).toEqual({ urlValue: "https://example.com/a" });
+		expect(urlValue(new URL("https://example.com/a"))).toEqual({
+			urlValue: "https://example.com/a",
+		});
+	});
+});
+
+describe("jsonValue", () => {
+	it("encodes objects and arrays", () => {
+		expect(jsonValue({ a: [1, true] })).toEqual({ jsonValue: '{"a":[1,true]}' });
+		expect(jsonValue([1, 2])).toEqual({ jsonValue: "[1,2]" });
+	});
+
+	it.each(['{"a":1}', 5, null, undefined])("rejects %j", (value) => {
+		expect(() => jsonValue(value as unknown as object)).toThrow(InvalidArgumentError);
 	});
 });

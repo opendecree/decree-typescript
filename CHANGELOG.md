@@ -12,10 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `setInteger()`, `setUrl()`, and `setJson()` on `ConfigClient`
+- `integerValue()`, `durationValue()`, `urlValue()`, and `jsonValue()` to write integer, duration, URL, and JSON fields with `setMany()`
 - Warning logged when `insecure: true` is set alongside a bearer token, since the token would be transmitted in cleartext.
 
 ### Fixed
 
+- Integer, duration, URL, and JSON fields can now be written. The server requires the exact type of the field, and the SDK sent strings and numbers only. `setDuration()` still takes a string such as `"1h30m"`, and now rejects an invalid one before it calls the server.
 - Importing the SDK after a clean install no longer fails with `Cannot find package '@bufbuild/protobuf'`. The generated stubs need this package, and it is now declared as a dependency.
 
 ## [0.2.0-alpha.1] - 2026-04-16
